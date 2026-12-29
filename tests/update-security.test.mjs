@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import { configureSchedule } from "../scripts/schedule.mjs";
+
 const originalDirectory = process.cwd();
 process.chdir(resolve(import.meta.dirname, ".."));
 const { assertOwnedUpdateBranch, mergeWranglerResourceIdentity } = await import("../.github/scripts/flareport-update.mjs");
@@ -62,16 +64,38 @@ test("fails closed on branch squatting or collaborator commits", () => {
 
 test("preserves user-owned Cloudflare resource identities across template updates", () => {
   const current = {
-    d1_databases: [{ binding: "DB", database_name: "user-db", database_id: "user-d1-id" }],
-    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "user-bucket" }],
+    name: "flareport-nodewarden",
+    d1_databases: [{ binding: "DB", database_name: "flareport-nodewarden-db", database_id: "user-d1-id" }],
+    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "flareport-nodewarden-attachments" }],
   };
   const candidate = {
-    d1_databases: [{ binding: "DB", database_name: "catalog-db", migrations_dir: "migrations" }],
-    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "catalog-bucket" }],
+    name: "nodewarden",
+    d1_databases: [{ binding: "DB", database_name: "nodewarden", migrations_dir: "migrations" }],
+    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "nodewarden" }],
   };
   assert.deepEqual(mergeWranglerResourceIdentity(current, candidate), {
-    d1_databases: [{ binding: "DB", database_name: "user-db", database_id: "user-d1-id", migrations_dir: "migrations" }],
-    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "user-bucket" }],
+    name: "flareport-nodewarden",
+    d1_databases: [{ binding: "DB", database_name: "flareport-nodewarden-db", database_id: "user-d1-id", migrations_dir: "migrations" }],
+    r2_buckets: [{ binding: "ATTACHMENTS", bucket_name: "flareport-nodewarden-attachments" }],
   });
   assert.equal(candidate.d1_databases[0].database_id, undefined, "candidate input must not be mutated");
+  assert.equal(candidate.name, "nodewarden");
+});
+
+test("schedule modes survive updates and never combine native and shared scheduling", () => {
+  const initial = { name: "custom", vars: { CUSTOM: "local" }, triggers: { crons: ["*/5 * * * *"] } };
+  const shared = configureSchedule(initial, "shared", "FP_JOB_DEMO");
+  assert.equal(shared.vars.CUSTOM, "local");
+  assert.deepEqual(shared.triggers.crons, []);
+  assert.equal(shared.vars.FLAREPORT_SCHEDULE, "shared:FP_JOB_DEMO");
+  const updated = mergeWranglerResourceIdentity(shared, { triggers: initial.triggers });
+  assert.deepEqual(updated.triggers.crons, []);
+  assert.equal(updated.vars.FLAREPORT_SCHEDULE, "shared:FP_JOB_DEMO");
+  const disabled = configureSchedule(shared, "disabled");
+  assert.equal(disabled.vars.FLAREPORT_SCHEDULE, "disabled");
+  assert.deepEqual(disabled.triggers.crons, []);
+  assert.deepEqual(configureSchedule(disabled, "native").triggers, initial.triggers);
+  for (const args of [["shared"], ["shared", "DB"], ["native", "FP_JOB_DEMO"], ["other"]]) {
+    assert.throws(() => configureSchedule(initial, ...args), /Usage/);
+  }
 });
