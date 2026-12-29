@@ -16,7 +16,7 @@ Production deployments from `main` are built and deployed automatically by Cloud
 
 ## Scheduling
 
-The default is native Cloudflare Cron. To share an account-local scheduler, follow the [setup and rollback guide](https://github.com/LJAYi/flareport/blob/main/docs/shared-scheduler.md). Set the Workers Builds variable `FLAREPORT_BUILD_SCHEDULE=shared:FP_JOB_VAULT` or run `npm run schedule -- shared FP_JOB_VAULT` in the deployment repository and commit the reviewed configuration. The build variable takes precedence. Use `disabled` to stop background tasks or `native` to restore the default Cron. Shared mode needs a matching Service Binding on the scheduler. Without it, background maintenance will not run.
+FlarePort checks for due backups every five minutes through the private `FP_JOB_VAULT` service binding. This deployment has no native Cron. Keep `FLAREPORT_BUILD_SCHEDULE` unset so the checked-in configuration remains authoritative. Verify `FP_JOB_VAULT` in the scheduler after deploying. A successful check does not imply that a backup was due. To roll back, pause the shared job, let it drain, then run `npm run schedule -- native` and deploy the reviewed change. See the [scheduler guide](https://github.com/LJAYi/flareport/blob/main/docs/shared-scheduler.md).
 
 ## User-owned configuration
 
